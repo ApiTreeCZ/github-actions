@@ -51,7 +51,7 @@ jobs:
       # is narrowed to reading the repository and writing to pull requests: it cannot push or merge.
       - name: Create the review app's token
         id: app
-        uses: ApiTreeCZ/github-actions/.github/actions/setup-git@v0.8.2
+        uses: ApiTreeCZ/github-actions/.github/actions/setup-git@v0.9.0
         with:
           op-service-account-token: ${{ secrets.OP_APITREE_INFRA_SERVICE_ACCOUNT_TOKEN }}
           op-client-id-secret: apitree-infra/copilot-review/CLIENT_ID
@@ -61,7 +61,7 @@ jobs:
 
       - name: Prompt Copilot to auto-approve the PR
         id: copilot
-        uses: ApiTreeCZ/github-actions/.github/actions/copilot@v0.8.2
+        uses: ApiTreeCZ/github-actions/.github/actions/copilot@v0.9.0
         env:
           # `gh` as the review app, for everything Copilot does to the pull request.
           GH_TOKEN: ${{ steps.app.outputs.token }}
