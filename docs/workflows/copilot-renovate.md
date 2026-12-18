@@ -34,9 +34,9 @@ This workflow does not accept any inputs.
 
 ## 🔑 Secrets
 
-| Secret                                   | Description                                                           |
-| :--------------------------------------- | :-------------------------------------------------------------------- |
-| `OP_APITREE_INFRA_SERVICE_ACCOUNT_TOKEN` | 1Password service account token with access to GitHub Actions secrets |
+| Secret                                   | Description                                                                                              |
+| :--------------------------------------- | :------------------------------------------------------------------------------------------------------- |
+| `OP_APITREE_INFRA_SERVICE_ACCOUNT_TOKEN` | 1Password service account token with access to the review app's secrets (`apitree-infra/copilot-review`) |
 
 ## 📤 Outputs
 
@@ -49,12 +49,10 @@ This workflow does not expose any outputs.
 - **Concurrency**: Groups by workflow and ref; cancels in-progress runs.
 - **How it works**:
   1. Waits for CI checks (`commitlint`, `manypkg`, `eslint`, `tsc`, `prettier`, `qa`, `test`) to pass.
-  2. If the PR author is `renovate[bot]` and all checks succeeded, authenticates `gh` CLI with a Copilot token.
-  3. Prompts Copilot to analyze the PR and approve it if it contains only non-major dependency updates.
+  2. If the PR author is `renovate[bot]` and all checks succeeded, creates a token of the Copilot review GitHub App (`apitree-infra/copilot-review` in 1Password), narrowed to reading contents and writing pull requests: it can approve, but cannot push or merge.
+  3. Prompts Copilot to analyze the PR and approve it as the review app if it contains only non-major dependency updates. Copilot itself is paid by the job's `GITHUB_TOKEN` (`copilot-requests: write`).
 - **Dependencies**:
   - `poseidon/wait-for-status-checks@v0.7.0`
   - `actions/checkout@v7`
-  - [`setup-project`](../actions/setup-project.md)
-  - [`load-secrets`](../actions/load-secrets.md)
-  - [`json-to-outputs`](../actions/json-to-outputs.md)
+  - [`setup-git`](../actions/setup-git.md)
   - [`copilot`](../actions/copilot.md)
