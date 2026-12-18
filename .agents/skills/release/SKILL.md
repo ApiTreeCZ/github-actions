@@ -84,7 +84,7 @@ edit references by hand.
 4. **Open the PR**:
    ```bash
    gh pr create --base main --head release/vX.Y.Z --title "chore(release): vX.Y.Z" \
-     --body "Release vX.Y.Z. Rebase-merging tags the merged release commit."
+     --body "Release vX.Y.Z. Rebase-merging tags the merged release commit and publishes its GitHub Release."
    ```
 5. **Wait for the required checks** (`qa`):
    ```bash
@@ -99,13 +99,14 @@ edit references by hand.
    ```
    It must print `MERGED`. Anything else: stop, nothing gets tagged.
 
-## Verify the Tag
+## Verify the Tag and Release
 
 Merging is the release: the push to `main` runs `.github/workflows/release.yml`, which finds the
 `chore(release): vX.Y.Z` commit and pushes an annotated `vX.Y.Z` tag on it — the ref consumers pin in
-`uses: ApiTreeCZ/github-actions/...@vX.Y.Z`. Never create or push the tag yourself: the workflow accepts an
-existing `vX.Y.Z` only on that release commit (the user's recovery path below) and fails on a tag anywhere
-else.
+`uses: ApiTreeCZ/github-actions/...@vX.Y.Z` — then publishes the `vX.Y.Z` GitHub Release listing every commit
+since the previous version, each with its short SHA linked to the commit. Never create or push the tag
+yourself: the workflow accepts an existing `vX.Y.Z` only on that release commit (the user's recovery path
+below) and fails on a tag anywhere else.
 
 The merge alone completes the release: a session that ends at the hand-off leaves nothing undone. The steps
 below only verify it and tidy the local checkout.
@@ -127,14 +128,20 @@ below only verify it and tidy the local checkout.
    ```
    If it fails, stop and report the failing step. Retrying is the user's call, and the user's to run: the agent
    token cannot start runs. Give them `gh run rerun <RUN_ID> --failed`. If no run exists for the SHA, they push
-   the tag themselves — `git tag -s vX.Y.Z <SHA> -m "Release vX.Y.Z" && git push origin vX.Y.Z`.
+   the tag themselves — `git tag -s vX.Y.Z <SHA> -m "Release vX.Y.Z" && git push origin vX.Y.Z` — and the
+   GitHub Release is theirs to create from that tag.
 4. **Verify the tag**:
    ```bash
    git fetch --tags
    git rev-parse 'vX.Y.Z^{commit}'
    ```
    It must print the SHA from step 2.
-5. **Clean up** the local branch (`-D`: the rebase merge leaves its original commits unmerged by SHA):
+5. **Verify the GitHub Release**:
+   ```bash
+   gh release view vX.Y.Z --json url --jq .url
+   ```
+   It must print the release URL; give it to the user.
+6. **Clean up** the local branch (`-D`: the rebase merge leaves its original commits unmerged by SHA):
    ```bash
    git branch -D release/vX.Y.Z
    git fetch --prune

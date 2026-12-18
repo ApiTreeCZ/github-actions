@@ -5,8 +5,9 @@ name: Release
 #   `release.config.js` targets on a `release/vX.Y.Z` branch and opens the `chore(release): vX.Y.Z` PR.
 # - `push` to main runs `tag`: a release is a `chore(release): vX.Y.Z` commit landing on main (the rebase-merged PR
 #   from the `pr` job or the release skill). Consumers pin `uses: ApiTreeCZ/github-actions/...@vX.Y.Z`, so the tag is
-#   the release and this job creates it on that commit. A release it missed is recovered by pushing the tag onto its
-#   release commit by hand.
+#   the release and this job creates it on that commit, then publishes a GitHub Release listing every commit since
+#   the previous version. A release it missed is recovered by pushing the tag onto its release commit by hand; a
+#   re-run of the push's run then accepts that tag and publishes the GitHub Release it lacks.
 on:
   push:
     branches:
@@ -75,7 +76,7 @@ jobs:
           git commit -am "chore(release): ${TAG}"
           git push -u origin "${BRANCH}"
           PR_URL=$(gh pr create --base main --head "${BRANCH}" --title "chore(release): ${TAG}" \
-            --body "Release ${TAG}. Rebase-merging tags the merged release commit.")
+            --body "Release ${TAG}. Rebase-merging tags the merged release commit and publishes its GitHub Release.")
           echo "Opened ${PR_URL}" >> "${GITHUB_STEP_SUMMARY}"
 
   tag:
@@ -92,6 +93,7 @@ jobs:
           ref: ${{ github.sha }}
 
       - name: Tag release commit
+        id: tag
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
@@ -121,18 +123,72 @@ jobs:
             echo "::error::Release ${TAG} does not match the required tag format (e.g., v1.2.3 or v1.2.3-beta, v1.2.3-rc.1)"
             exit 1
           fi
-          # An existing tag on the same commit is a re-run; anywhere else it is a conflict.
+          # An existing tag on the same commit is a re-run; anywhere else it is a conflict. A re-run still goes on to
+          # the GitHub Release step, which publishes the release if the previous run did not get that far.
           if EXISTING=$(git rev-parse -q --verify "refs/tags/${TAG}^{commit}"); then
             if [[ ${EXISTING} != "${SHA}" ]]; then
               echo "::error::Tag ${TAG} already exists on ${EXISTING}, not on the release commit ${SHA}"
               exit 1
             fi
-            echo "${TAG} already tags ${SHA}, nothing to do."
+            echo "${TAG} already tags ${SHA}, not tagging again."
+          else
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git tag -a "${TAG}" "${SHA}" -m "Release ${TAG}"
+            git push origin "refs/tags/${TAG}"
+            echo "Tagged ${SHA} as ${TAG}"
+          fi
+
+          {
+            echo "sha=${SHA}"
+            echo "tag=${TAG}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Publish GitHub Release
+        if: ${{ steps.tag.outputs.tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.tag.outputs.sha }}
+          TAG: ${{ steps.tag.outputs.tag }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        # language=bash
+        run: |
+          if gh release view "${TAG}" > /dev/null 2>&1; then
+            echo "GitHub Release ${TAG} already exists, nothing to do."
             exit 0
           fi
 
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git tag -a "${TAG}" "${SHA}" -m "Release ${TAG}"
-          git push origin "refs/tags/${TAG}"
-          echo "Tagged ${SHA} as ${TAG}"
+          # The previous version is the nearest release tag behind the release commit; the first release lists the
+          # whole history. The release commit itself only bumps versions, so it is left out of the list.
+          if PREVIOUS=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "${SHA}^" 2> /dev/null); then
+            RANGE="${PREVIOUS}..${SHA}^"
+          else
+            PREVIOUS=''
+            RANGE="${SHA}^"
+          fi
+
+          NOTES="${RUNNER_TEMP}/release-notes.md"
+          {
+            echo "## Commits"
+            echo
+            COMMITS=$(git log --no-merges --format='%H %h %s' "${RANGE}")
+            if [[ -z ${COMMITS} ]]; then
+              echo "No changes since ${PREVIOUS}."
+            fi
+            while read -r FULL SHORT SUBJECT; do
+              [[ -n ${FULL} ]] || continue
+              echo "- [\`${SHORT}\`](${REPO_URL}/commit/${FULL}) ${SUBJECT}"
+            done <<< "${COMMITS}"
+            if [[ -n ${PREVIOUS} ]]; then
+              echo
+              echo "**Full changelog:** [${PREVIOUS}...${TAG}](${REPO_URL}/compare/${PREVIOUS}...${TAG})"
+            fi
+          } > "${NOTES}"
+
+          FLAGS=()
+          # A tag with a channel suffix (v1.2.3-beta, v1.2.3-rc.1) is a pre-release.
+          if [[ ${TAG} == *-* ]]; then
+            FLAGS+=(--prerelease)
+          fi
+          gh release create "${TAG}" --verify-tag --title "${TAG}" --notes-file "${NOTES}" "${FLAGS[@]}"
+          cat "${NOTES}" >> "${GITHUB_STEP_SUMMARY}"
