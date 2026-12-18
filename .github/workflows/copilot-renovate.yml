@@ -7,7 +7,7 @@ on:
   workflow_call:
     secrets:
       OP_APITREE_INFRA_SERVICE_ACCOUNT_TOKEN:
-        description: '1Password service account token with access to GitHub Actions secrets'
+        description: '1Password service account token with access to the Copilot review app secrets'
         required: true
 
 concurrency:
@@ -35,6 +35,9 @@ jobs:
     needs: wait-for-checks
     if: ${{ github.actor == 'renovate[bot]' && success() }}
     permissions:
+      # To check out the pull request.
+      contents: read
+      # To let the job's own token pay for Copilot. The approval goes through the review app's token instead.
       copilot-requests: write
     steps:
       - name: Checkout
@@ -44,28 +47,24 @@ jobs:
           ref: ${{ github.head_ref }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Load secrets
-        id: load-secrets
-        uses: ApiTreeCZ/github-actions/.github/actions/load-secrets@v0.8.2
+      # The app itself may write contents, because GitHub counts an approval only from a reviewer who can. This token
+      # is narrowed to reading the repository and writing to pull requests: it cannot push or merge.
+      - name: Create the review app's token
+        id: app
+        uses: ApiTreeCZ/github-actions/.github/actions/setup-git@v0.8.2
         with:
           op-service-account-token: ${{ secrets.OP_APITREE_INFRA_SERVICE_ACCOUNT_TOKEN }}
-          secrets: |
-            COPILOT_GITHUB_TOKEN=op://apitree-infra/github-actions/COPILOT_GITHUB_TOKEN
-
-      - name: Parse secrets
-        id: parse-secrets
-        uses: ApiTreeCZ/github-actions/.github/actions/json-to-outputs@v0.8.2
-        with:
-          json: ${{ steps.load-secrets.outputs.secrets }}
-
-      - name: Authenticate with GitHub CLI
-        # language=bash
-        run: |
-          echo "${{ steps.parse-secrets.outputs.COPILOT_GITHUB_TOKEN }}" | gh auth login --with-token
+          op-client-id-secret: apitree-infra/copilot-review/CLIENT_ID
+          op-private-key-secret: apitree-infra/copilot-review/private-key.pem
+          permission-contents: read
+          permission-pull-requests: write
 
       - name: Prompt Copilot to auto-approve the PR
         id: copilot
         uses: ApiTreeCZ/github-actions/.github/actions/copilot@v0.8.2
+        env:
+          # `gh` as the review app, for everything Copilot does to the pull request.
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         with:
           args: "--allow-tool='shell(gh:*)' --allow-tool='shell(git:*)'"
           prompt: |
@@ -75,5 +74,6 @@ jobs:
             - The PR contains only dependency updates (no other code changes).
             - All version updates are non-major (i.e., no breaking changes).
             If the PR meets the conditions, approve it via `gh` CLI. Do nothing if it does not meet the conditions.
+            You review as `${{ steps.app.outputs.user-name }}`.
             Run `gh` and `git` as plain commands: never prefix a command with an environment variable assignment
             (e.g. `PAGER=cat gh ...`), because only bare `gh`/`git` commands are allowed to run here.
