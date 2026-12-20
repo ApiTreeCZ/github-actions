@@ -13,6 +13,14 @@ inputs:
     description: 'Additional arguments to pass to the Copilot CLI (e.g. --allow-tool=shell(git:*) --allow-tool=write)'
     required: false
     default: ''
+  model:
+    description: 'Model for Copilot to use (e.g. claude-sonnet-5.5), or `fusion` to let Copilot Fusion pick the models for each prompt. Empty uses the CLI default model'
+    required: false
+    default: 'fusion'
+  fusion-tier:
+    description: 'Copilot Fusion effort level: standard, high or max. Used only when model is fusion'
+    required: false
+    default: 'standard'
   token:
     description: 'GitHub token for Copilot authentication'
     required: false
@@ -37,9 +45,19 @@ runs:
         PAGER: cat
         GH_PAGER: cat
         GIT_PAGER: cat
+        MODEL: ${{ inputs.model }}
+        FUSION_TIER: ${{ inputs.fusion-tier }}
       # `args` is interpolated on purpose: it carries CLI flags that the shell has
       # to word-split and unquote before Copilot sees them.
-      run: pnpm dlx @github/copilot@1 -p "$COPILOT_PROMPT" ${{ inputs.args }} --no-ask-user
+      run: |
+        model_args=()
+        if [ -n "$MODEL" ]; then
+          model_args+=(--model "$MODEL")
+          if [ "$MODEL" = fusion ]; then
+            model_args+=(--fusion-tier "$FUSION_TIER")
+          fi
+        fi
+        pnpm dlx @github/copilot@1 -p "$COPILOT_PROMPT" "${model_args[@]}" ${{ inputs.args }} --no-ask-user
       shell: bash
 
     - name: Process Copilot output
