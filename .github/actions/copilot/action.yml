@@ -47,13 +47,18 @@ runs:
         GIT_PAGER: cat
         MODEL: ${{ inputs.model }}
         FUSION_TIER: ${{ inputs.fusion-tier }}
+        # Only read to find out whether `args` already chooses the model.
+        ARGS: ${{ inputs.args }}
       # `args` is interpolated on purpose: it carries CLI flags that the shell has
       # to word-split and unquote before Copilot sees them.
       run: |
+        # A --model or --fusion-tier already in `args` wins: the CLI does not reject
+        # a repeated flag, so passing both would leave the choice to its parser.
+        has_arg() { [[ "$ARGS" =~ (^|[[:space:]\'\"])--$1([[:space:]=\'\"]|$) ]]; }
         model_args=()
-        if [ -n "$MODEL" ]; then
+        if [ -n "$MODEL" ] && ! has_arg model; then
           model_args+=(--model "$MODEL")
-          if [ "$MODEL" = fusion ]; then
+          if [ "$MODEL" = fusion ] && ! has_arg fusion-tier; then
             model_args+=(--fusion-tier "$FUSION_TIER")
           fi
         fi
